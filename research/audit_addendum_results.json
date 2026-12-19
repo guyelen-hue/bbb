@@ -1,0 +1,45 @@
+{
+  "seed": 20261399,
+  "N_mc": 32768,
+  "trials_per_block": 10,
+  "reps": 20000,
+  "unpaired_wc_vs_wc_m181_vs_m128": {
+    "mean_ratio": 1.4209,
+    "std_ratio": 0.1222,
+    "prob_ratio_ge_1.500": 0.251,
+    "p05_p95": [
+      1.2301,
+      1.6308
+    ]
+  },
+  "unpaired_avg_vs_avg_m128_vs_m90": {
+    "mean_ratio": 1.429,
+    "std_ratio": 0.188,
+    "prob_ratio_ge_1.500": 0.332,
+    "p05_p95": [
+      1.143,
+      1.7574
+    ]
+  },
+  "unpaired_std_wc_vs_fld_avg_m181_vs_m90": {
+    "mean_ratio": 1.518,
+    "std_ratio": 0.1707,
+    "prob_ratio_ge_1.500": 0.5131,
+    "p05_p95": [
+      1.2611,
+      1.8177
+    ]
+  },
+  "centered_pm_iWG_N8192": {
+    "m=64": {
+      "W": 129,
+      "mean": 96.75,
+      "max": 129
+    },
+    "m=45": {
+      "W": 91,
+      "mean": 91.01,
+      "max": 136
+    }
+  }
+}

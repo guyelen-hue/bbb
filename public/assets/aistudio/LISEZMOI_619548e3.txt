@@ -1,0 +1,227 @@
+Kit k71_entretien — LES POINTS D'ENTRETIEN RESTANTS, EN UN SEUL PASSAGE
+=======================================================================
+
+Base = ton binaire de production « ab ». Le témoin t1 est son noyau refabriqué ici par la
+chaîne complète (gcc 15.2 pour la courbe et pour le hachage, genfz_court2.py, decsched2.py) :
+OCTET POUR OCTET, sha256 du noyau 03cfaf3fcf0401d9…. C'est la preuve que rien n'est cassé.
+Rien n'est installé ni remplacé par ce kit.
+
+POUR LANCER — une commande par ligne, jamais enchaînées (un pkill sans processus renvoie une
+erreur et couperait la suite) :
+
+    crontab -e            (commente la ligne k71, enregistre, quitte)
+    pkill -TERM -x k71
+    cd ~
+    mkdir -p entretien
+    unzip -o -d entretien ~/k71_entretien_mesure.zip
+    cd ~/entretien/k71_entretien
+    ./mesure_entretien.sh
+
+Durée ≈ 45 min, dont ~6 min de répétition à blanc au début.
+    ESSAI=1 ./mesure_entretien.sh    répétition seule, ne mesure rien (~6 min)
+    REPRISE=1 ./mesure_entretien.sh  refait les synthèses sur les bruts déjà écrits
+Tu n'as besoin ni de gcc 14 ni de gcc 15 : les sept noyaux sont déjà générés ici, et les
+binaires sont compilés par TON gcc 13 avec les options de production.
+
+
+OÙ EN EST CHACUN DES SIX POINTS
+-------------------------------
+  1. Recherche d'ordre sur fz_A / fz_F / fz_B2 ....... MESURÉ ICI : variantes o1 et o3
+  2. Conflits de banc L1D ........................... MESURÉ ICI : b16, b32 + compteur 0xBF/0x05
+  3. Code raccourci ................................. CLOS : déjà en production depuis le 15 déc.
+  4. Dosage fin de la v16 (F = 1, inégal) ........... CLOS : F = 1 plantait, et mesuré −6,4 %
+  5. Lot M = 4096 / adressage indexé dé-laminé ...... MESURÉ ICI : m4 ; dé-lamination ≤ 0,3 %, hors kit
+  6. Isolement des cœurs (nohz_full, isolcpus) ...... HORS KIT : PROCEDURE_ISOLEMENT.txt, redémarrage
+En plus, les trois demandes de ce soir : copies de registre et carte des déversements (audits
+statiques, tous deux négatifs, détail plus bas) et les trois compteurs (partie 12).
+
+
+CE QUI EST MESURÉ — SIX VARIANTES
+---------------------------------
+  t1    TÉMOIN. Noyau de ab, octet pour octet.
+  o1    ORDRE DU HACHAGE. Même code, 4 870 lignes déplacées par l'ordonnanceur de gcc 15
+        (-fsched-stalled-insns=4 -fsched-stalled-insns-dep=4). Instructions, décalages,
+        multiplications, copies, accès pile : IDENTIQUES à ab au centième près.
+  o3    ORDRE DU HACHAGE ET DE LA COURBE. Idem sur les deux flux, 5 514 lignes déplacées.
+        Mêmes comptes à l'identique également.
+  b16   CONFLITS DE BANC L1D : tout le bloc de pile du hachage décalé de 16 octets.
+  b32   Idem, 32 octets.
+  m4    LOT DE 4 096 (8 193 clés par lot au lieu de 4 097), noyau régénéré pour cette taille.
+
+  f1 (dosage F = 1) est construite et contrôlée, mais HORS de la partie A : je l'ai mesurée
+  ici à −6,4 % en séries disjointes (6,81 contre 7,28 M clés/s, 3 tours de 6 s sur un cœur) et
+  la cause est structurelle, pas micro-architecturale (voir plus bas). `AVECF1=1` la remet dans
+  la partie A si tu veux la confirmation sur le Xeon : cela ajoute ~4 min.
+
+
+CE QUE J'AI MESURÉ ICI AVANT TOI — ce sont des COMPTAGES, pas des prédictions
+----------------------------------------------------------------------------
+Poids dynamiques par lot (vérifiés dans sc_block) : fz_A ×1023, fz_F ×512, fz_B2 ×511,
+fz_B ×2 pour la production ; f1 : fz_F ×1024, fz_B2 ×1, fz_cBx ×1022 ; m4 : /8 193 clés.
+
+  variante  instr/clé  décalages p0  mulq  copies reg  pile st  pile ld  octets du noyau
+  ab/t1      2 256,9      447,2      88,4     94,8      75,2    123,1      619 457
+  o1         2 256,9      447,2      88,4     94,8      75,2    123,1      619 457
+  o3         2 256,9      447,2      88,4     94,8      75,2    123,1      619 457
+  b16        2 256,9      447,2      88,4     94,8      75,2    123,1      619 507
+  b32        2 256,9      447,2      88,4     94,8      75,2    123,1      619 545
+  f1         2 261,9      447,2      88,4     94,9      74,9    123,1      603 669
+  m4         2 257,7      447,4      88,5     94,8      75,2    123,2      619 493
+
+o1 et o3 sont donc des changements d'ORDRE PURS : pas une instruction de plus, pas une uop de
+port 0 de plus, pas un octet de plus. C'est le test le plus propre du levier « ordre » qu'on
+puisse construire. b16/b32 ne changent qu'un déplacement de pile (+50 et +88 octets, parce que
+quelques accès passent de disp8 à disp32). f1 coûte +5 instructions par clé. m4 est neutre
+côté noyau : son gain éventuel est ailleurs (une inversion complète pour 8 193 clés au lieu
+de 4 097, soit ~3 instructions par clé en moins dans le C).
+
+Modèle frontal (decsched2, cycles par appel fz_A/fz_B/fz_F/fz_B2) :
+  t1 2007/799/841/1085 | o1 2009/799/842/1086 | o3 2010/799/841/1086
+  b16 2017/806/843/1089 | b32 2013/803/842/1088 | f1 2007/799/681/1085
+Il donne o1/o3 neutres et b16/b32 légèrement perdantes. Rappel : ce modèle a déjà classé les
+grains à l'envers, il ne sert ici qu'à dire qu'aucune variante n'est grossièrement pire.
+
+
+TROIS POINTS SE FERMENT SANS TEMPS MACHINE — comptes à l'appui
+--------------------------------------------------------------
+1) LE CODE RACCOURCI N'EST PAS « JAMAIS MESURÉ » : IL EST EN PRODUCTION.
+   Le kit court l'a mesuré le 15 décembre (+0,2 % à 1 cœur, +0,3 % à 6 proc, séries
+   disjointes), puis court2 (scl +0,7 %), g4 et le grain s16 (+2,4 %) ont été construits
+   dessus. Ta chaîne de génération actuelle EST genfz_court2.py avec -DK71_SCL=1 et
+   K71_GRAIN=8 ; la renumérotation xmm (VEX 3 octets 879 -> 431 dans fz_A) et la fenêtre de
+   pile disp8 y sont. Il n'y a rien à reporter sur la chaîne actuelle : c'est la chaîne
+   actuelle. Point clos, gain déjà encaissé.
+
+2) LA RECHERCHE D'ORDRE PLUS PROFONDE SUR NOS PROPRES BOUCLES NE TROUVE RIEN DE PLUS.
+   decsched2.py fait déjà une recherche d'ordre sur fz_A, fz_B, fz_F et fz_B2 (fenêtre de
+   16 instructions, 40 passes). Je l'ai relancée à fenêtre 32 / 80 passes, puis à fenêtre
+   64 / 200 passes : les quatre noyaux sortent OCTET POUR OCTET identiques à ab, et le modèle
+   retombe sur 2007/799/841/1085. L'optimum local atteint par la fenêtre 16 ne s'échappe pas
+   en élargissant. C'est pourquoi o1 et o3 passent par l'ordonnanceur de gcc, qui travaille
+   sur le graphe de dépendance avant l'allocation de registres, et non par le nôtre.
+
+3) LES 112 DÉVERSEMENTS ET LES COPIES DE REGISTRE : L'AUDIT DIT QU'IL N'Y A PRESQUE RIEN.
+   Les deux audits que tu as demandés ce soir, faits sur le désassemblage de ab :
+
+   a. Copies registre à registre, pondérées : 94,8 par clé — 7,2 vectorielles (29 par appel
+      de fz_A, ZÉRO dans fz_F, fz_B2 et fz_B) et 87,6 entières. Sur Ivy Bridge, une copie
+      registre à registre est éliminée au renommage : zéro port, zéro latence. Elle ne coûte
+      que des octets au frontal (~330 octets par clé sur ~9 500). Et tout le noyau est déjà
+      en VEX trois opérandes depuis la v10 : il n'y a plus un seul movdqa+pxor à convertir.
+      Δ instructions atteignable par l'idée AVX1 = 0. Point fermé.
+
+   b. Carte des déversements par durée de vie, motif par motif :
+        - valeur déversée deux fois sans modification entre les deux : 2 cas dans fz_A
+          (le même emplacement, depuis xmm15), soit 0,5 par clé ; 0 dans fz_F et fz_B2.
+        - rechargement alors que le registre source est encore vivant : 24 dans fz_A,
+          12 dans fz_F, 8 dans fz_B2 — MAIS les 24 de fz_A et 8 des 12 de fz_F sont des
+          transferts entier -> vectoriel PAR LA PILE, c'est-à-dire exactement ce que
+          -mtune-ctrl=^inter_unit_moves_to_vec impose depuis la v10 (+3,5 % mesuré). Les
+          supprimer, c'est revenir sur la v10. Restent 4 cas même-domaine dans fz_F et 8 dans
+          fz_B2 (un vmovdqa suivi d'un vpaddd qui relit l'emplacement alors que la source est
+          vivante) = 1,5 rechargement par clé.
+        - durées de vie disjointes dans deux emplacements différents : 5 emplacements sur 61
+          fusionnables dans fz_A, 1 sur 23 dans fz_F, 0 sur 25 dans fz_B2. Cela réduirait le
+          cadre de 80 octets et pas une instruction.
+      Total réellement supprimable, à registres constants et sans toucher à la largeur des
+      écritures : 2,0 accès mémoire par clé sur 198,3, et ils ne sont pas sur le port 0.
+      Objectif annoncé −4 à −8 déversements par groupe : non atteignable, l'audit dit −0,5 par
+      groupe de 4. Point fermé sans mesure, comme convenu.
+
+
+LES TROIS COMPTEURS QUE TU AS DEMANDÉS (partie 12, binaire de production tel quel)
+----------------------------------------------------------------------------------
+  UOPS_ISSUED.FLAGS_MERGE     0x0E/0x10   fusions de drapeaux
+  LD_BLOCKS.STORE_FORWARD     0x03/0x02   échecs de transmission écriture -> lecture
+  INT_MISC.RECOVERY_CYCLES    0x0D/0x03   cycles de récupération du pipeline
+  L1D_BLOCKS.BANK_CONFLICT    0xBF/0x05   conflits de banc L1D (celui du point 2)
+Le script teste chaque événement AVANT de le relever et écrit « non lu : INDISPONIBLE » si ta
+machine ne le connaît pas, plutôt que de le remplacer par un approchant. Les valeurs sont
+données PAR CLÉ, à comparer aux 738,4 cycles/clé de ab.
+Ce que j'attends : flags_merge quasi nul (adc et sbb écrivent tous les drapeaux ; les seuls
+candidats sont les 4,9 décalages entiers par immédiat et par clé), recovery_cycles quasi nul
+(aucune boucle imprévisible), store_forward inconnu — et c'est celui-là qui compte, parce que
+le projet s'appuie depuis quatre jours sur la pénalité de 14 cycles pour expliquer après coup
+l'échec de la v12 et du précalcul SANS avoir jamais vérifié que ab lui-même en est exempt.
+
+
+ANNONCE CHIFFRÉE AVANT LA MESURE, par variante, contre le témoin t1
+-------------------------------------------------------------------
+  o1   −0,8 à +0,8 %   pari : 0 à +0,4 %
+  o3   −0,8 à +0,8 %   pari : 0 à +0,4 %
+       Pourquoi cette fourchette : les deux seuls gains purs d'ordre du projet viennent de
+       l'ordonnanceur (gcc 15 sur la courbe +1,3 %, -fschedule-insns -fsched-pressure sur le
+       hachage +1,4 % contre la production), et le seul réordonnancement pur déjà essayé
+       (st14, gcc 14) a fait +0,8 % contre la production mais moins que g14. À l'opposé, la
+       recherche d'ordre aléatoire du 14 décembre sur mul2/sqr2 a rendu −0,0 %.
+  b16  −0,5 à +1,0 %   pari : −0,3 à 0 %
+  b32  −0,5 à +1,0 %   pari : −0,3 à 0 %
+       Les conflits de banc L1D sont documentés sur SNB/IVB (manuel Intel §3.6.1.3) et n'ont
+       jamais été étudiés ici. Mais le décalage coûte 50 à 88 octets de code, donc s'il n'y a
+       pas de conflit à supprimer, ces deux variantes perdent un peu. Si le compteur 0xBF/0x05
+       répond et sort non nul, la conclusion change et il faudra chercher le bon décalage.
+  m4   −0,5 à +0,3 %   pari : +0,1 % à 1 cœur, et possiblement négatif à 6 proc : le scanner
+       passe de ~450 Ko à ~900 Ko, soit 5,4 Mo pour six threads sur 12 Mo de L3.
+
+CRITÈRE D'INSTALLATION, annoncé avant la mesure
+  Une variante n'est proposée à l'installation que si ses séries sont DISJOINTES AU-DESSUS de
+  celles du témoin t1 à 1 cœur ET à 6 processus. Si plusieurs passent, la meilleure médiane à
+  6 processus. Sinon le point est clos avec chiffres et on garde ab.
+  Témoin : si t1 s'écarte de plus de 1,5 % de prod, la série est à jeter (le script le dit).
+  Ici le noyau de t1 est celui de ta production : l'écart doit être nul, et la partie 1 le
+  vérifie en comparant le CODE MACHINE de k71_t1 à celui de ~/k71 (les sha256 diffèrent par le
+  seul identifiant de compilation, 6 octets hors code).
+  12 processus : contrôle seulement, l'hyperthreading est tranché depuis cinq kits.
+
+
+DEUX BOGUES TROUVÉS EN PRÉPARANT CE KIT, dans du code jamais exécuté
+--------------------------------------------------------------------
+  - K71_FZF = 1 PLANTAIT (segmentation fault sur edgetest). Dans fz_arriere16, x = H − R vaut
+    1 023 quand il ne reste qu'un groupe, et la boucle fz_B2 écrit alors 512 groupes au-delà
+    de sc->grp[1024]. Correction : x ne peut pas dépasser R (x + y = R). Elle est écrite
+    `if (K71_FZF < 2 && x > R) x = R;` sur la ligne existante, donc le code émis pour la
+    PRODUCTION (F = 2) est inchangé : vérifié, le désassemblage de k71_t1 est identique à
+    celui compilé depuis le k71.c d'origine, et le nombre de lignes du fichier est le même.
+    Pour F ≥ 2 on a toujours H − R = H/F − 1 ≤ R, la condition est morte.
+  - M = 4096 DONNAIT DE FAUX RÉSULTATS avec le noyau actuel (fztest 8 607 écarts, postest en
+    échec, 7 699 clés à x nul sur 8 193). La taille du lot est figée dans le noyau généré : il
+    faut régénérer avec -DK71_M=4096, ce que personne n'avait fait. Le kit embarque donc un
+    noyau fz_kt_m4.S propre, qui passe tous les contrôles.
+  Autrement dit, les points 4 et 5 de la liste d'entretien n'étaient pas « faciles » : ils
+  étaient cassés. C'est une raison de plus de ne jamais déclarer une piste close sans l'avoir
+  réellement exécutée.
+
+
+JUSTESSE
+--------
+Déjà passée ici sur les sept noyaux (f1 comprise) : keydump identique au témoin sur 3 plages (début,
+400000000000000000, 7ffffffffffffebfec), blockhash, fztest, postest, edgetest, h0test,
+fe2test, selftest 4/4. Le script refait tout chez toi.
+Deux adaptations nécessaires pour m4, et seulement pour m4 : un « lot » couvrant deux fois
+plus de clés, keydump n ne décrit pas le même intervalle — on compare donc l'INTERSECTION des
+deux ensembles clé -> (x, parité), qui doit être quasi totale et sans un seul désaccord (ici
+32 772 clés communes, 0 désaccord) ; et blockhash est sans objet, puisque le lot n'est pas le
+même lot (fztest et keydump couvrent la même chose).
+
+
+4) LE DOSAGE DE LA v16 EST TRANCHÉ PAR LA STRUCTURE, PAS PAR LE RÉGLAGE.
+   La v16 répartit les 1 025 groupes RIPEMD sur DEUX passes de 1 024 pas chacune : la passe
+   avant (fz_F) et la passe arrière (fz_B2 puis fz_B). Avec F = 2, 512 groupes vont à l'avant
+   et 513 à l'arrière : les deux passes sont chargées, et c'est précisément ce qui avait donné
+   +2,3 % sur la v15. Avec F = 1, les 1 024 unités avant consomment 1 024 groupes et la passe
+   arrière tourne À VIDE (1 seul fz_B2 puis 1 022 fz_cBx sans hachage) : la moitié du noyau
+   perd son entrelacement et revient à la structure v15. Mesuré ici : −6,4 %. Avec F = 3 et
+   F = 4, c'est l'inverse (341 et 256 groupes à l'avant seulement) et tu avais mesuré −0,6 et
+   −0,6 % le 16 décembre. F = 2 est donc le seul partage équilibré, et une répartition INÉGALE
+   ne peut qu'éloigner de cet équilibre : elle est écartée par le même argument, sans mesure.
+
+5 bis) L'ADRESSAGE INDEXÉ DÉ-LAMINÉ reste chiffré à ≤ 0,3 % (vérifié dans fz_kern16_f2.S le
+   15 décembre : 8 add/adc et ~6 rangements indexés par passage de fz_A, soit 3 à 4 créneaux
+   par clé sur ~1 000) et n'entre pas dans ce kit : sous le seuil de 0,5 % que tu t'es fixé.
+
+
+HORS KIT : L'ISOLEMENT DES CŒURS
+--------------------------------
+Le sixième point (nohz_full, isolcpus) est un réglage de la ligne de commande du noyau Linux.
+Il ne peut pas tenir dans ce kit et il demande un REDÉMARRAGE. La procédure complète, le
+retour en arrière et le protocole de mesure avant/après sont dans PROCEDURE_ISOLEMENT.txt.

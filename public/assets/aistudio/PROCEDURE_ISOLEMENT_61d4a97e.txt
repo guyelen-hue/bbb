@@ -1,0 +1,123 @@
+ISOLEMENT DES CŒURS — procédure séparée, demande un REDÉMARRAGE
+===============================================================
+
+Pourquoi c'est hors du kit : isolcpus et nohz_full sont des paramètres de la ligne de commande
+du NOYAU Linux. Ils ne peuvent pas être activés depuis un script de mesure, et il faut
+redémarrer la machine. Fais-le quand tu acceptes un arrêt de production de 2 à 3 minutes.
+
+Ce que ça change : tes six threads tournent sur cpu0 à cpu5, un par cœur physique. Les douze
+cpu logiques existent toujours, mais cpu6 à cpu11 (les jumeaux hyperthreading) ne servent plus
+à rien depuis que la v16 a rendu l'HT nuisible. On peut donc y renvoyer TOUT le travail du
+noyau : interruptions, tiques du temporisateur, fils de rappel RCU, migrations. C'est le seul
+réglage de ce type qui soit devenu possible grâce à l'abandon de l'HT.
+
+Gain attendu : 0 à 0,3 %. C'est un petit point, honnêtement. Sur une machine qui ne fait rien
+d'autre, les tiques coûtent peu. Je ne te le proposerais pas seul ; il vaut la peine une fois,
+puisqu'il ne se répète pas.
+
+
+1. MESURE AVANT (à faire juste avant de redémarrer, cron commenté, k71 arrêté)
+   Une commande par ligne :
+
+       cd ~/entretien/k71_entretien
+       TOURS=3 SEC=20 R=/tmp/avant.txt ./mesure_entretien.sh
+       cp /tmp/avant.txt ~/isolement_avant.txt
+
+   Si tu as déjà fait tourner le kit, le fichier /tmp/entretien_debit.txt EST la mesure avant :
+   copie-le simplement, sans rien relancer :
+
+       cp /tmp/entretien_debit.txt ~/isolement_avant.txt
+
+
+2. MODIFIER LA LIGNE DE COMMANDE DU NOYAU
+
+       sudo cp /etc/default/grub /etc/default/grub.sauve
+       sudo nano /etc/default/grub
+
+   Dans la ligne GRUB_CMDLINE_LINUX_DEFAULT, ajoute À L'INTÉRIEUR des guillemets, après ce qui
+   s'y trouve déjà :
+
+       isolcpus=domain,managed_irq,0-5 nohz_full=1-5 rcu_nocbs=1-5 irqaffinity=6-11
+
+   Par exemple, si la ligne vaut aujourd'hui :
+       GRUB_CMDLINE_LINUX_DEFAULT=""
+   elle devient :
+       GRUB_CMDLINE_LINUX_DEFAULT="isolcpus=domain,managed_irq,0-5 nohz_full=1-5 rcu_nocbs=1-5 irqaffinity=6-11"
+
+   Ce que fait chaque mot :
+     isolcpus=domain,managed_irq,0-5  retire cpu0-5 de l'équilibrage de charge et des
+                                     interruptions gérées par le noyau. Tes threads y vont
+                                     quand même : k71 les épingle avec taskset, et une
+                                     affinité explicite passe outre isolcpus.
+     nohz_full=1-5                   supprime la tique du temporisateur sur cpu1 à cpu5 quand
+                                     un seul fil y tourne. cpu0 ne peut PAS y figurer : le
+                                     noyau garde toujours un cœur de service, et il refuserait
+                                     silencieusement la liste.
+     rcu_nocbs=1-5                   déplace les rappels RCU hors de ces cœurs.
+     irqaffinity=6-11                envoie les interruptions sur les jumeaux HT inutilisés.
+
+   Puis :
+
+       sudo update-grub
+       sudo reboot
+
+   Si ta machine n'utilise pas GRUB (certains hébergeurs), la ligne se modifie ailleurs
+   (/boot/firmware/cmdline.txt, ou l'interface de l'hébergeur) : envoie-moi la sortie de
+   `cat /proc/cmdline` et je te donnerai le chemin exact.
+
+
+3. VÉRIFIER APRÈS LE REDÉMARRAGE
+
+       cat /proc/cmdline
+       cat /sys/devices/system/cpu/nohz_full
+       cat /sys/devices/system/cpu/isolated
+
+   Les deux derniers doivent afficher 1-5 et 0-5. S'ils sont vides, le noyau a refusé la
+   liste : ne cherche pas plus loin, reviens en arrière (point 5) et dis-le moi.
+
+   Contrôle utile, cron toujours commenté, k71 arrêté : les tiques doivent avoir disparu.
+
+       grep -E 'LOC|RES|CAL' /proc/interrupts
+       sleep 60
+       grep -E 'LOC|RES|CAL' /proc/interrupts
+
+   Sur les colonnes cpu1 à cpu5, la ligne LOC ne doit presque plus bouger pendant que la
+   machine est au repos. C'est la seule preuve directe que le réglage agit.
+
+
+4. MESURE APRÈS
+
+       cd ~/entretien/k71_entretien
+       TOURS=3 SEC=20 R=/tmp/apres.txt ./mesure_entretien.sh
+       cp /tmp/apres.txt ~/isolement_apres.txt
+
+   Puis colle-moi les deux fichiers, ou directement :
+
+       cat ~/isolement_avant.txt
+       cat ~/isolement_apres.txt
+
+   Critère annoncé d'avance : on garde le réglage si la médiane de t1 à 6 processus APRÈS est
+   au-dessus de TOUS les tours d'AVANT (séries disjointes). Sinon on revient en arrière : un
+   paramètre de démarrage qui ne rapporte rien est une complication inutile, et il gêne si tu
+   veux un jour relancer quelque chose sur ces cœurs.
+
+
+5. RETOUR EN ARRIÈRE (toujours possible, toujours une commande par ligne)
+
+       sudo cp /etc/default/grub.sauve /etc/default/grub
+       sudo update-grub
+       sudo reboot
+
+   Et si tu veux seulement ESSAYER sans rien écrire sur le disque : au démarrage, presse `e`
+   sur l'entrée GRUB, ajoute les quatre mots à la fin de la ligne qui commence par `linux`,
+   puis Ctrl-X. Le réglage ne vaut que pour ce démarrage-là.
+
+
+N'OUBLIE PAS, après toute la séquence :
+
+       crontab -e            (décommente la ligne k71, enregistre, quitte)
+
+Et vérifie que la production est repartie :
+
+       sleep 90
+       pgrep -a k71

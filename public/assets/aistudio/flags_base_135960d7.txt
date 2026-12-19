@@ -1,0 +1,1 @@
+-O3 -march=ivybridge -mtune-ctrl=^inter_unit_moves_to_vec -mprefer-vector-width=128 -pthread -DK71_HV=11 -DK71_CP=0 -fno-asynchronous-unwind-tables -fcf-protection=none -fno-stack-protector -fomit-frame-pointer -fno-reorder-blocks-and-partition
